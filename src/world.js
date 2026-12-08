@@ -200,10 +200,8 @@ export class World {
       const s = { kind: 'house', hx: 2.2 + rnd() * 0.4, hz: 1.7 + rnd() * 0.3, h: 3.0, yaw: -a + PI / 2 };
       b.push(Math.cos(a) * rr, 3.0, Math.sin(a) * rr, 0, s.yaw, 0); PROPS.house(b, s, rnd); b.pop();
     }
-    b.push(-14, 14, -6, 0, 0, 0); PROPS.tree(b, { h: 14 }, rnd); b.pop();
     for (let i = 0; i < 18; i++) { const a = rnd() * TAU, rr = 60 + rnd() * 40; const h = 6 + rnd() * 5; b.push(Math.cos(a) * rr, this.groundHeight(Math.cos(a) * rr, Math.sin(a) * rr) + h, Math.sin(a) * rr); PROPS.tree(b, { h }, rnd); b.pop(); }
     b.finish(this.root);
-    this.colliders.push(makeCollider({ t: 'cyl', x: 0, y: 2, z: 0, r: 0.6, hy: 2 }, -14, 0, -6, 0, { level: 0 }));
 
     // mountains
     const mg = [], rock = [];
