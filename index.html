@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0b1230">
+  <title>Tinsel Tower</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Mountains+of+Christmas:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- loading -->
+  <div id="loading" class="screen on">
+    <div class="logo"><span>Tinsel</span><span>Tower</span></div>
+    <div class="bar"><i id="loadBar"></i></div>
+    <p id="loadMsg">Wrapping presents…</p>
+  </div>
+
+  <!-- title / login -->
+  <div id="title" class="screen">
+    <div class="panel">
+      <div class="logo small"><span>Tinsel</span><span>Tower</span></div>
+      <p class="tag">Race up a magical Christmas tower with up to 4 friends. First to the star wins!</p>
+      <label>Your name <input id="inName" maxlength="14" autocomplete="nickname" placeholder="Elf"></label>
+      <div class="chars" id="chars"></div>
+      <div class="row">
+        <label>Room <input id="inRoom" maxlength="24" autocomplete="off" placeholder="e.g. smith-family"></label>
+        <label>Password <input id="inPass" type="password" maxlength="64" autocomplete="off" placeholder="••••"></label>
+      </div>
+      <p class="hint">First person to use a room name sets its password. Everyone else types the same room and password.</p>
+      <div class="btns">
+        <button id="btnJoin" class="big">Join room</button>
+        <button id="btnSolo" class="ghost">Practice solo</button>
+      </div>
+      <p id="loginErr" class="err"></p>
+    </div>
+  </div>
+
+  <!-- lobby -->
+  <div id="lobby" class="screen">
+    <div class="panel">
+      <h2>Room <b id="lobbyRoom"></b></h2>
+      <p class="hint">Friends on this Wi-Fi open <b id="lobbyUrl"></b> on their phone and log in to the same room.</p>
+      <div id="slots" class="slots"></div>
+      <div id="hostSet" class="settings">
+        <label>Minigame
+          <select id="selMode">
+            <option value="full">The Great Climb · all 8 levels to the star</option>
+            <option value="level">Level Sprint · race one level</option>
+          </select>
+        </label>
+        <label id="lvlWrap">Level <select id="selLevel"></select></label>
+        <label class="check"><input type="checkbox" id="chkCp" checked> Checkpoints (respawn at the last level you reached)</label>
+      </div>
+      <p id="guestSet" class="hint"></p>
+      <div class="btns">
+        <button id="btnStart" class="big">Start!</button>
+        <button id="btnLeave" class="ghost">Leave</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- results -->
+  <div id="results" class="screen">
+    <div class="panel">
+      <h2 id="resTitle">Results</h2>
+      <ol id="resList" class="results"></ol>
+      <p class="hint" id="resHint">Back to the lobby in a moment…</p>
+      <div class="btns"><button id="btnResOk" class="big">OK</button></div>
+    </div>
+  </div>
+
+  <!-- pause -->
+  <div id="pause" class="screen">
+    <div class="panel">
+      <h2>Paused</h2>
+      <div class="btns col">
+        <button id="btnResume" class="big">Resume</button>
+        <button id="btnRespawn">Back to checkpoint</button>
+        <label>Graphics
+          <select id="selQ"><option value="low">Low (older phones)</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="chkMusic" checked> Music</label>
+        <label class="check"><input type="checkbox" id="chkSound" checked> Sound</label>
+        <button id="btnEnd" class="ghost">End race for everyone</button>
+        <button id="btnQuit" class="ghost">Leave game</button>
+      </div>
+      <p class="hint keys">Move: WASD / arrows · Jump: Space (hold for higher) · Look: drag mouse or double-click to lock · Zoom: wheel · R: checkpoint</p>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="tl"><div id="timer">0:00.0</div><div id="place"></div></div>
+    <div id="banner"><small></small><b></b></div>
+    <div id="center"></div>
+    <div id="alt"><div class="track" id="altTrack"></div><div id="altVal">0 m</div></div>
+    <button id="btnMenu" aria-label="Menu">☰</button>
+    <div id="names"></div>
+    <div id="toast"></div>
+  </div>
+
+  <!-- touch controls -->
+  <div id="touch">
+    <div class="stick"><div class="knob"></div></div>
+    <button class="jump" aria-label="Jump">⤒</button>
+    <button class="respawn" aria-label="Back to checkpoint">⟲</button>
+    <div class="hintL">move</div><div class="hintR">drag to look</div>
+  </div>
+
+  <div id="rotate">Turn your phone sideways for the best view ↻</div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

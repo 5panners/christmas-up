@@ -1,0 +1,55 @@
+// Third-person follow camera: orbit with drag/stick, gentle auto-swing behind the runner when the player
+// isn't steering the view (phones), smoothing, and pull-in so platforms never block the view.
+import * as THREE from 'three';
+
+export class FollowCam {
+  constructor(camera, world) {
+    this.camera = camera; this.world = world;
+    this.yaw = 0; this.pitch = 0.32; this.dist = 7.5; this.target = new THREE.Vector3(); this.cur = 7.5;
+    this.pos = new THREE.Vector3(); this.init = false;
+  }
+  snap(p, yaw) { this.yaw = yaw + Math.PI; this.target.set(p.x, p.y + 1.3, p.z); this.init = false; }
+  update(dt, p, inp) {
+    this.yaw -= inp.lookX; this.pitch = Math.max(-0.5, Math.min(1.25, this.pitch + inp.lookY));
+    this.dist = Math.max(3.5, Math.min(14, this.dist + inp.zoom * 0.8));
+    // auto-follow: swing slowly behind the direction of travel when moving and not looking around
+    if (!inp.lookRecent && p.speed > 2 && p.grounded) {
+      const behind = Math.atan2(-p.vx, -p.vz);
+      let d = behind - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const side = Math.abs(Math.sin(d));
+      this.yaw += d * Math.min(1, dt * 0.9) * (0.25 + side * 0.75) * Math.min(1, p.speed / 6);
+    }
+    // follow target: track height lazily while airborne so jumps don't bounce the view
+    const ty = p.grounded ? p.y + 1.3 : Math.min(this.target.y, p.y + 1.3) + Math.max(0, p.y + 1.3 - this.target.y - 2.5);
+    const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * (p.grounded ? 8 : 3));
+    if (!this.init) { this.target.set(p.x, p.y + 1.3, p.z); this.init = true; }
+    this.target.x += (p.x - this.target.x) * k; this.target.z += (p.z - this.target.z) * k;
+    this.target.y += (ty - this.target.y) * ky;
+    if (p.y + 1.3 < this.target.y - 3) this.target.y = p.y + 4.3; // big falls: keep up
+
+    const cp = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    // pull in when a collider is between the player and the camera
+    let want = this.dist;
+    const cols = this.world.near(this.target.x, this.target.y, this.target.z, this.dist + 1);
+    for (let s = 0.6; s <= this.dist; s += 0.35) {
+      const x = this.target.x + dir.x * s, y = this.target.y + dir.y * s, z = this.target.z + dir.z * s;
+      if (y < this.world.groundHeight(x, z) + 0.3) { want = Math.min(want, s - 0.2); break; }
+      let hit = false;
+      for (const c of cols) {
+        if (y > c.top + 0.15 || y < c.bottom - 0.15) continue;
+        const dx = x - c.x, dz = z - c.z;
+        if (c.t === 'box') { const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + 0.15 && Math.abs(lz) < c.hz + 0.15) { hit = true; break; } }
+        else if (dx * dx + dz * dz < (c.r + 0.15) ** 2) { hit = true; break; }
+      }
+      if (hit) { want = Math.max(1.2, s - 0.4); break; }
+    }
+    this.cur += (want - this.cur) * (want < this.cur ? 1 - Math.exp(-dt * 25) : 1 - Math.exp(-dt * 3));
+    this.camera.position.copy(this.target).addScaledVector(dir, this.cur);
+    this.camera.lookAt(this.target.x, this.target.y + 0.2, this.target.z);
+  }
+  // camera-relative move: returns world-space unit-ish vector
+  moveVector(mx, my) {
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
+    return { x: fx * my + rx * mx, z: fz * my + rz * mx };
+  }
+}
