@@ -12,18 +12,24 @@ export class FollowCam {
   update(dt, p, inp) {
     this.yaw -= inp.lookX; this.pitch = Math.max(-0.5, Math.min(1.25, this.pitch + inp.lookY));
     this.dist = Math.max(3.5, Math.min(14, this.dist + inp.zoom * 0.8));
-    // auto-follow: when the player isn't steering the view, ease round behind the way the runner faces.
-    // The pull ramps in smoothly after manual looking stops, is strongest while moving, and settles gently at rest.
-    this.auto = inp.lookRecent ? 0 : Math.min(1, (this.auto ?? 1) + dt * 1.5);
+    // auto-follow: when the player isn't steering the view, swing round behind the way the runner faces.
+    // The swing has its own angular velocity that accelerates and brakes smoothly (ease in and ease out),
+    // so sudden turns of the character never jerk the view.
+    this.auto = inp.lookRecent ? 0 : Math.min(1, (this.auto ?? 1) + dt * 1.2);
+    this.yawVel = this.yawVel ?? 0;
+    let swing = 0;
     if (this.auto > 0) {
-      const behind = p.yaw + Math.PI;
-      let d = behind - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      const ramp = this.auto * this.auto * (3 - 2 * this.auto);          // smoothstep ease-in
+      let d = p.yaw + Math.PI - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const ramp = this.auto * this.auto * (3 - 2 * this.auto);
       const moving = Math.min(1, p.speed / 5);
-      const rate = (0.6 + moving * 2.2) * (p.grounded ? 1 : 0.6);       // gentler in the air
-      const back = Math.abs(d) > 2.5 ? 0 : 1;                           // running at the camera: don't flip the view
-      this.yaw += d * back * (1 - Math.exp(-dt * rate * ramp));
+      const rate = (0.5 + moving * 1.6) * (p.grounded ? 1 : 0.5);
+      const ad = Math.abs(d);
+      const back = ad < 2.1 ? 1 : ad > 2.7 ? 0 : 1 - (ad - 2.1) / 0.6;   // running at the camera: fade out, don't flip
+      swing = Math.max(-2.2, Math.min(2.2, d * rate)) * ramp * back;
     }
+    this.yawVel += (swing - this.yawVel) * (1 - Math.exp(-dt * 3.5));     // smooth the swing speed itself
+    if (inp.lookRecent) this.yawVel = 0;
+    this.yaw += this.yawVel * dt;
     // follow target: track height lazily while airborne so jumps don't bounce the view
     const ty = p.grounded ? p.y + 1.3 : Math.min(this.target.y, p.y + 1.3) + Math.max(0, p.y + 1.3 - this.target.y - 2.5);
     const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * (p.grounded ? 8 : 3));
