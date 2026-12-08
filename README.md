@@ -12,7 +12,7 @@ Everything (models, textures, sky, music) is procedural; there are no asset file
 
 ## Minigames
 - **The Great Climb**: all 8 levels, first to the star wins.
-- **Level Sprint**: everyone starts at one level's checkpoint; first to the next checkpoint wins.
+- **Short Climb**: everyone starts on the ground; first to reach the top checkpoint of a chosen level wins.
 - Checkpoints on/off (off = fall and you lose your progress).
 
 ## Run
@@ -30,6 +30,6 @@ Desktop: WASD/arrows, Space (hold for higher), drag or double-click to lock the 
 
 ## Dev
 - `npm test`: checks every jump in the generated route is reachable with the jump physics.
-- `?solo&lvl=N`: skip menus and start practice at level N (0-7). `?q=low|medium|high|ultra` forces quality.
+- `?solo&lvl=N`: dev only, skip menus and start practice at level N's checkpoint (0-7); normal play always starts on the ground. `?q=low|medium|high|ultra` forces quality.
 - In the browser console, `const { runBot } = await import('/src/bot.js'); runBot(__game)` drives the real
   player controller across all 170 jumps.

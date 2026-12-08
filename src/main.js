@@ -262,7 +262,7 @@ class Game {
     $('selMode').value = s.mode; $('selLevel').value = s.level; $('chkCp').checked = s.checkpoints;
     $('lvlWrap').style.display = s.mode === 'level' ? '' : 'none';
     $('guestSet').style.display = host ? 'none' : '';
-    $('guestSet').innerHTML = `Minigame: <b>${s.mode === 'full' ? 'The Great Climb' : `Level Sprint · ${esc(LEVELS[s.level].name)}`}</b> · checkpoints ${s.checkpoints ? 'on' : 'off'}<br>Waiting for the host to start…`;
+    $('guestSet').innerHTML = `Minigame: <b>${s.mode === 'full' ? 'The Great Climb' : `Short Climb · to the top of ${esc(LEVELS[s.level].name)}`}</b> · checkpoints ${s.checkpoints ? 'on' : 'off'}<br>Waiting for the host to start…`;
     $('btnStart').style.display = host ? '' : 'none';
   }
   syncRemotes(room) {
@@ -309,14 +309,16 @@ class Game {
   }
   startRace(room) {
     this.settings = room.settings;
-    const start = room.settings.mode === 'level' ? room.settings.level : 0;
     this.finishes = room.finishes || [];
-    this.beginRace(start, () => this.net.now(), room.startAt);
+    this.beginRace(0, () => this.net.now(), room.startAt);
   }
   beginRace(startCp, clockFn, startAt) {
     this.clock_ = clockFn; this.startAt = startAt;
     this.cp = startCp; this.startCp = startCp; this.finished = false; this.finishTime = 0; this.shownLevel = -1; this.respawnAt = 0;
-    this.target = this.settings.mode === 'level' ? startCp + 1 : 99;
+    // everyone starts on the ground; a Short Climb ends at the chosen level's top checkpoint
+    const lvl = this.settings.level | 0;
+    this.target = this.settings.mode === 'level' && lvl < LEVELS.length - 1 ? lvl + 1 : 99;
+    this.me.root.visible = this.me.blob.visible = true;
     this.player.place(this.world.spawnPoint(startCp, this.slot || 0));
     this.player.maxY = this.player.y;
     this.cam.snap(this.player, this.player.yaw);
@@ -327,8 +329,8 @@ class Game {
     $('btnEnd').style.display = this.solo || this.net.isHost ? '' : 'none';
     $('btnEnd').textContent = this.solo ? 'Restart climb' : 'End race for everyone';
     this.show(null);
-    const lv = LEVELS[startCp];
-    this.banner(this.settings.mode === 'level' ? `Level Sprint · Level ${startCp + 1}` : this.solo ? 'Practice' : 'The Great Climb', this.settings.mode === 'level' ? lv.name : 'Reach the Star!', 3200);
+    const lv = LEVELS[lvl];
+    this.banner(this.settings.mode === 'level' ? `Short Climb · finish level ${lvl + 1}` : this.solo ? 'Practice' : 'The Great Climb', this.settings.mode === 'level' ? lv.name : 'Reach the Star!', 3200);
   }
   respawn() {
     if (!(this.mode === 'race' || this.mode === 'countdown')) return;
