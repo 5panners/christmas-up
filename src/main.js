@@ -171,6 +171,7 @@ class Game {
     $('touch')?.classList.toggle('on', playing && this.role !== 'host' && (this.mode === 'race' || this.mode === 'countdown'));
     document.body.classList.toggle('playing', playing);
     this.input && (this.input.enabled = playing);
+    $('chkMusic').parentElement.style.display = this.role === 'player' ? 'none' : '';
     this.screen = id;
   }
   toast(text, ms = 2200) {
@@ -196,17 +197,20 @@ class Game {
     });
     const opts = LEVELS.map((l, i) => `<option value="${i}">${i + 1}. ${l.name}</option>`).join('');
     $('selLevel').innerHTML = opts;
-    const unlock = () => { this.audio.unlock(); this.audio.musicOn = p.music; this.audio.setMuted(!p.sound); };
+    // music only plays on the host screen (and in solo practice); phones get sound effects only
+    const unlock = (music = false) => { this.audio.unlock(); this.audio.musicOn = music && p.music; this.audio.setMuted(!p.sound); };
+    for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => this.audio.resume(), { passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.audio.resume(); });
     const nameNow = () => { p.name = $('inName').value.trim() || CHARACTERS[p.char].short; saveProfile(p); return p.name; };
-    $('btnGoHost').onclick = () => { unlock(); this.fullscreen(); $('hostErr').textContent = ''; this.show('hostSetup'); setTimeout(() => $('inHostPw').focus(), 50); };
+    $('btnGoHost').onclick = () => { unlock(true); this.fullscreen(); $('hostErr').textContent = ''; this.show('hostSetup'); setTimeout(() => $('inHostPw').focus(), 50); };
     $('btnGoJoin').onclick = () => { unlock(); this.fullscreen(); $('loginErr').textContent = ''; this.show('join'); };
     $('btnBackH').onclick = () => this.show('title');
     $('btnBackJ').onclick = () => this.show('title');
-    $('btnSolo').onclick = () => { unlock(); this.fullscreen(); nameNow(); this.startSolo(0); };
+    $('btnSolo').onclick = () => { unlock(true); this.fullscreen(); nameNow(); this.startSolo(0); };
 
     // join as a player on a phone
     $('btnJoin').onclick = async () => {
-      unlock(); this.fullscreen(); nameNow();
+      unlock(false); this.fullscreen(); nameNow();
       const pass = $('inPass').value.trim();
       $('loginErr').textContent = '';
       if (pass.length < 3) { $('loginErr').textContent = 'Type the game password from the host (at least 3 characters).'; return; }
@@ -220,7 +224,7 @@ class Game {
 
     // host the game on the big screen
     $('btnOpen').onclick = async () => {
-      unlock();
+      unlock(true);
       const pw = $('inHostPw').value.trim();
       $('hostErr').textContent = '';
       if (pw.length < 3) { $('hostErr').textContent = 'Pick a password with at least 3 characters.'; return; }
@@ -248,7 +252,7 @@ class Game {
     $('btnResume').onclick = () => this.show(null);
     $('btnRespawn').onclick = () => { this.show(null); this.respawn(); };
     $('selQ').value = p.quality; $('selQ').onchange = () => this.setQuality($('selQ').value);
-    $('chkMusic').checked = p.music; $('chkMusic').onchange = () => { p.music = this.audio.musicOn = $('chkMusic').checked; saveProfile(p); };
+    $('chkMusic').checked = p.music; $('chkMusic').onchange = () => { p.music = $('chkMusic').checked; this.audio.musicOn = p.music && this.role !== 'player'; saveProfile(p); };
     $('chkSound').checked = p.sound; $('chkSound').onchange = () => { p.sound = $('chkSound').checked; this.audio.setMuted(!p.sound); saveProfile(p); };
     $('btnEnd').onclick = () => { this.show(null); this.startSolo(this.soloLevel || 0); };
     $('btnQuit').onclick = () => this.leaveGame();

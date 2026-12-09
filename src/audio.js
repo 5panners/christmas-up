@@ -2,12 +2,23 @@
 // fanfare, wind that rises with altitude, and a cosy original music-box waltz with bells.
 export class Audio {
   constructor() { this.ctx = null; this.vol = 0.8; this.musicOn = true; this.muted = false; }
+  // Must run inside a tap/click. Phones need three things: create + resume the context in the gesture, play a
+  // silent <audio> clip so iOS treats the page as media (otherwise the ring/silent switch mutes WebAudio), and
+  // resume again after interruptions (see resume()).
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
+    this.keepAlive();
+    if (this.ctx) { this.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     const ctx = (this.ctx = new C());
-    this.master = ctx.createGain(); this.master.gain.value = this.vol; this.master.connect(ctx.destination);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.9; this.sfx.connect(this.master);
+    ctx.resume?.();
+    // a short silent blip inside the gesture fully starts the context on older iOS
+    const blip = ctx.createBufferSource(); blip.buffer = ctx.createBuffer(1, 1, 22050); blip.connect(ctx.destination); blip.start(0);
+    // master -> gentle compressor -> speakers: lets effects be loud on small phone speakers without clipping
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.2;
+    comp.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : this.vol; this.master.connect(comp);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = 1.7; this.sfx.connect(this.master);
     this.mus = ctx.createGain(); this.mus.gain.value = 0.32; this.mus.connect(this.master);
     // reverb from a decaying noise impulse
     const len = ctx.sampleRate * 2.2, ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -18,6 +29,18 @@ export class Audio {
     const nd = this.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.startWind();
     this.startMusic();
+  }
+  resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume?.().catch?.(() => {}); this.keepAlive(); }
+  keepAlive() {
+    if (!this.keep) {
+      // 1 s of silence as a WAV (8 kHz, 8-bit mono)
+      const n = 8000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      const a = (this.keep = document.createElement('audio'));
+      a.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); a.loop = true; a.volume = 0.01; a.setAttribute('playsinline', '');
+    }
+    if (this.keep.paused) this.keep.play().catch(() => {});
   }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : this.vol; }
 
