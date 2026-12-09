@@ -185,12 +185,13 @@ class Game {
   bindUi() {
     const p = this.profile;
     $('inName').value = p.name;
-    const chars = $('chars');
-    chars.innerHTML = Object.entries(CHARACTERS).map(([k, c]) => `<div class="char${k === p.char ? ' on' : ''}" data-k="${k}"><img src="${this.portraits[k]}" alt="">${c.short}</div>`).join('');
-    chars.addEventListener('click', (e) => {
-      const el = e.target.closest('.char'); if (!el) return;
-      chars.querySelectorAll('.char').forEach((c) => c.classList.toggle('on', c === el));
-      p.char = el.dataset.k; saveProfile(p); this.setLocalChar(p.char); this.audio.unlock(); this.audio.play('ui');
+    // character pickers: on the join screen and again in the lobby, so you can switch right up until the host starts
+    const pickers = [$('chars'), $('chars2')];
+    for (const el of pickers) el.innerHTML = Object.entries(CHARACTERS).map(([k, c]) => `<div class="char${k === p.char ? ' on' : ''}" data-k="${k}"><img src="${this.portraits[k]}" alt="">${c.short}</div>`).join('');
+    for (const el of pickers) el.addEventListener('click', (e) => {
+      const c = e.target.closest('.char'); if (!c) return;
+      for (const q of pickers) q.querySelectorAll('.char').forEach((x) => x.classList.toggle('on', x.dataset.k === c.dataset.k));
+      p.char = c.dataset.k; saveProfile(p); this.setLocalChar(p.char); this.audio.unlock(); this.audio.play('ui');
       if (this.net.room) this.net.profile(p.name, p.char);
     });
     const opts = LEVELS.map((l, i) => `<option value="${i}">${i + 1}. ${l.name}</option>`).join('');

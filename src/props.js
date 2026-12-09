@@ -125,12 +125,16 @@ export const PROPS = {
     bow(b, dx + 0.12, -H + 1.75, 0, PI / 2, 'ribbon:red', 0.6);
     // icing corner beads
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let y = -H + 0.15; y < -0.55; y += 0.26) b.sphere(0.09, 'icing', sx * W / 2, y, sz * D / 2, 1, 1, 1, 8);
-    // chimney
-    const cx = W / 2 - 0.55, cz = -D / 2 + 0.55;
-    b.rbox(0.62, 1.2, 0.62, 0.04, 'brick', cx, 0.45, cz, 0, 0, 0, 0.8);
-    b.rbox(0.78, 0.16, 0.78, 0.04, 'brick', cx, 1.05, cz);
-    b.rbox(0.82, 0.14, 0.82, 0.07, 'snow', cx, 1.18, cz);
-    return { colliders: [box(0, -0.26, 0, s.hx + 0.25, 0.26, s.hz + 0.25), box(0, -0.5 - wallH / 2, 0, s.hx, wallH / 2, s.hz), box(cx, 0.62, cz, 0.4, 0.62, 0.4)] };
+    // chimney (left off the lowest house: it blocks the first step up from the plaza)
+    const cols = [box(0, -0.26, 0, s.hx + 0.25, 0.26, s.hz + 0.25), box(0, -0.5 - wallH / 2, 0, s.hx, wallH / 2, s.hz)];
+    if (!(s.y < 1.5)) {
+      const cx = W / 2 - 0.55, cz = -D / 2 + 0.55;
+      b.rbox(0.62, 1.2, 0.62, 0.04, 'brick', cx, 0.45, cz, 0, 0, 0, 0.8);
+      b.rbox(0.78, 0.16, 0.78, 0.04, 'brick', cx, 1.05, cz);
+      b.rbox(0.82, 0.14, 0.82, 0.07, 'snow', cx, 1.18, cz);
+      cols.push(box(cx, 0.62, cz, 0.4, 0.62, 0.4));
+    }
+    return { colliders: cols };
   },
 
   snowman(b, s, rnd) {
