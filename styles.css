@@ -100,8 +100,6 @@ button:disabled { opacity: 0.45; pointer-events: none; }
 #touch .hintR { left: 50%; transform: translateX(-50%); }
 #touch.nocp .respawn { display: none; }
 
-#rotate { position: fixed; inset: auto 0 0 0; padding: 10px; text-align: center; font-weight: 700; background: rgba(160, 20, 40, 0.85); z-index: 60; display: none; }
-@media (orientation: portrait) and (pointer: coarse) { body.playing #rotate { display: block; } }
 @media (max-height: 500px) {
   .panel { padding: 16px 16px 12px; border-radius: 20px; }
   .chars { grid-template-columns: repeat(4, 1fr); }
