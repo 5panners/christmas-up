@@ -11,15 +11,7 @@ void main() {
   gl_Position = p.xyww;
 }`;
 
-const SKY_FS = /* glsl */`
-precision highp float;
-varying vec3 vDir;
-uniform float uTime, uAlt, uAurora;
-uniform vec3 uMoonDir, uTop, uHorizon, uGlow;
-#ifndef STEPS
-#define STEPS 22
-#endif
-
+const COMMON = /* glsl */`
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec2 p) {
@@ -48,6 +40,21 @@ vec3 curtain(vec3 d, float seed, float off, float t) {
   return acc / float(STEPS) * 5.5;
 }
 
+`;
+
+const SKY_FS = /* glsl */`
+precision highp float;
+varying vec3 vDir;
+uniform float uTime, uAlt, uAurora;
+uniform vec3 uMoonDir, uTop, uHorizon, uGlow;
+#ifdef AURORA_TEX
+uniform sampler2D uAuroraTex;
+#endif
+#ifndef STEPS
+#define STEPS 22
+#endif
+
+${COMMON}
 void main() {
   vec3 d = normalize(vDir);
   float up = d.y;
@@ -59,7 +66,7 @@ void main() {
   // galaxy band
   vec3 bandN = normalize(vec3(0.35, 0.25, 0.9));
   float gb = exp(-pow(dot(d, bandN) * 5.0, 2.0)) * smoothstep(-0.05, 0.25, up);
-  col += vec3(0.35, 0.38, 0.6) * gb * (0.12 + 0.18 * fbm(d.xy * 9.0 + d.z * 3.0));
+  if (gb > 0.004) col += vec3(0.35, 0.38, 0.6) * gb * (0.12 + 0.18 * fbm(d.xy * 9.0 + d.z * 3.0));
 
   // stars, twinkling
   if (up > -0.02) {
@@ -90,8 +97,13 @@ void main() {
 
   // aurora
   if (up > 0.0 && uAurora > 0.0) {
+    #ifdef AURORA_TEX
+    // aurora pre-rendered at low resolution (equirectangular, upper hemisphere) a few times a second
+    vec3 a = texture2D(uAuroraTex, vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, 0.0, 1.0)) * 0.63661977)).rgb;
+    #else
     float t = uTime;
     vec3 a = curtain(d, 0.0, 1.5, t) + curtain(d, 1.7, -2.4, t * 1.1) * 0.8 + curtain(d, 3.1, 5.0, t * 0.9) * 0.55;
+    #endif
     float horizonFade = smoothstep(0.0, 0.18, up);
     col += a * horizonFade * uAurora * (1.0 + uAlt * 0.8);
     // the sky itself picks up a little green glow under bright curtains
@@ -102,23 +114,55 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// renders the three aurora curtains into a small equirectangular texture (longitude 0..2pi, latitude 0..90 deg)
+const AURORA_VS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const AURORA_FS = /* glsl */`
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+${COMMON}
+void main() {
+  float lon = (vUv.x - 0.5) * 6.2831853, lat = vUv.y * 1.5707963;
+  vec3 d = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
+  float t = uTime;
+  vec3 a = curtain(d, 0.0, 1.5, t) + curtain(d, 1.7, -2.4, t * 1.1) * 0.8 + curtain(d, 3.1, 5.0, t * 0.9) * 0.55;
+  gl_FragColor = vec4(a, 1.0);
+}`;
+
 export class Sky {
-  constructor(scene, { mobile = false } = {}) {
+  constructor(scene, { mobile = false, cache = false, renderer = null } = {}) {
     this.moonDir = new THREE.Vector3(-0.45, 0.42, -0.78).normalize();
     this.uniforms = {
       uTime: { value: 0 }, uAlt: { value: 0 }, uAurora: { value: 1 },
       uMoonDir: { value: this.moonDir },
       uTop: { value: new THREE.Color('#040716') }, uHorizon: { value: new THREE.Color('#1a2c5e') }, uGlow: { value: new THREE.Color('#5a3a5e') },
     };
-    const mat = new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, defines: { STEPS: mobile ? 12 : 22 } });
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), mat);
-    this.mesh.frustumCulled = false; this.mesh.renderOrder = -10;
+    const defines = { STEPS: mobile ? 12 : 22 };
+    this.renderer = renderer; this.frame = 0;
+    if (cache && renderer) {
+      defines.AURORA_TEX = 1;
+      this.rt = new THREE.WebGLRenderTarget(640, 160, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, generateMipmaps: false });
+      this.uniforms.uAuroraTex = { value: this.rt.texture };
+      this.auroraScene = new THREE.Scene();
+      this.auroraMat = new THREE.ShaderMaterial({ vertexShader: AURORA_VS, fragmentShader: AURORA_FS, uniforms: { uTime: { value: 0 } }, defines: { STEPS: 18 }, depthTest: false, depthWrite: false });
+      this.auroraScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.auroraMat));
+      this.auroraCam = new THREE.Camera();
+    }
+    const mat = new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, defines });
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), mat);
+    // drawn after the opaque scene: it sits at the far plane, so the depth test skips every pixel the tower covers
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 1000;
     scene.add(this.mesh);
     this.snow = new Snow(scene, mobile ? 1400 : 3200);
   }
   update(t, camera, alt) {
     this.uniforms.uTime.value = t;
     this.uniforms.uAlt.value = alt;
+    if (this.rt && (this.frame++ % 3 === 0 || this.frame < 3)) {
+      const r = this.renderer, prev = r.getRenderTarget();
+      this.auroraMat.uniforms.uTime.value = t;
+      r.setRenderTarget(this.rt); r.render(this.auroraScene, this.auroraCam); r.setRenderTarget(prev);
+    }
     this.mesh.position.copy(camera.position);
     this.snow.update(t, camera);
   }

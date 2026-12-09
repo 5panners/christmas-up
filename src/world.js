@@ -42,6 +42,24 @@ export class World {
     this.buildLevels();
     this.buildSummit();
     this.buildIslands();
+    this.collectChunks();
+  }
+
+  // Static geometry is merged in vertical slices; remember each slice's bounds so it can be skipped when it is
+  // too far away to be seen through the fog (which also removes it from the shadow pass).
+  collectChunks() {
+    this.chunks = []; this.fineDist = 60; this.moverDist = 140;
+    this.root.traverse((o) => {
+      if (!o.userData.chunk || !o.geometry) return;
+      const bs = o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
+      this.chunks.push({ mesh: o, x: bs.center.x, y: bs.center.y, z: bs.center.z, r: bs.radius, fine: !!o.userData.fine });
+    });
+  }
+  cull(cam, density) {
+    const far = 2.1 / Math.max(0.002, density);
+    const fine = Math.min(far, this.fineDist), mov = Math.min(far + 6, this.moverDist);
+    for (const c of this.chunks) c.mesh.visible = Math.hypot(c.x - cam.x, c.y - cam.y, c.z - cam.z) - c.r < (c.fine ? fine : far);
+    for (const m of this.movers) m.group.visible = Math.hypot(m.x - cam.x, m.y - cam.y, m.z - cam.z) < mov;
   }
 
   // ------------------------------------------------------------ levels
@@ -84,7 +102,7 @@ export class World {
     const theme = HUB_THEME[Math.min(LEVELS.length - 1, (s.checkpoint ?? s.level))];
     let res;
     if (isMover) {
-      const mb = new Builder();
+      const mb = new Builder({ band: 0 });
       res = fn(mb, s, rnd, theme);
       const g = new THREE.Group(); g.position.set(s.x, s.y, s.z); g.rotation.y = s.yaw;
       const inner = new THREE.Group(); g.add(inner);

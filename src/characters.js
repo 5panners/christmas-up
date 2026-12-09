@@ -14,7 +14,7 @@ export const SLOT_COLORS = ['#ff4d5e', '#41b8ff', '#4ee37a', '#ffc93c'];
 
 function part(parent, fn, x = 0, y = 0, z = 0) {
   const g = new THREE.Group(); g.position.set(x, y, z);
-  const b = new Builder(); fn(b); b.finish(g);
+  const b = new Builder({ band: 0, detail: 1 }); fn(b); b.finish(g);
   parent.add(g); return g;
 }
 

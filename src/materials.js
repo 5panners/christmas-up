@@ -8,7 +8,7 @@ let quality = 'high';
 export function setMaterialQuality(q) { quality = q; }
 
 function std(o) { return new THREE.MeshStandardMaterial(o); }
-function phys(o) { return quality === 'low' ? new THREE.MeshStandardMaterial(Object.fromEntries(Object.entries(o).filter(([k]) => !/^(clearcoat|sheen|transmission|ior|thickness|iridescence)/.test(k)))) : new THREE.MeshPhysicalMaterial(o); }
+function phys(o) { return quality === 'low' || quality === 'medium' ? new THREE.MeshStandardMaterial(Object.fromEntries(Object.entries(o).filter(([k]) => !/^(clearcoat|sheen|transmission|ior|thickness|iridescence)/.test(k)))) : new THREE.MeshPhysicalMaterial(o); }
 
 const PAINT = { red: '#c8202c', green: '#1f8a4c', blue: '#2a5fc0', yellow: '#f1bf2c', white: '#f4efe6', pink: '#f08bb4', purple: '#7d46c0', teal: '#1ea6a0', black: '#1a1a1f', orange: '#ee7a22', cream: '#f6e7c8', brown: '#6e3f1f', navy: '#1b2a5c', mint: '#9ee6c5' };
 const BAUBLE = { red: '#d1192d', gold: '#e0a92e', blue: '#2361d8', green: '#1f9c56', silver: '#d8dde8', purple: '#8e3cd6', pink: '#ef5aa1', teal: '#15b5b0' };

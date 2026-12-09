@@ -17,17 +17,20 @@ import { Net } from './net.js';
 import { Audio } from './audio.js';
 import { FX } from './fx.js';
 import { setMaterialQuality } from './materials.js';
+import { Builder } from './builder.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 // where phones go to join: the published page (override with ?join= when testing elsewhere)
 const JOIN_URL = params.get('join') || 'https://5panners.github.io/christmas-up/';
+// pr: max pixel ratio; shadow: shadow map size (0 = none); bloom + bloomRes: glow pass and its resolution scale;
+// msaa: samples; detail: tessellation of curved props; skyCache: render the aurora at low resolution and reuse it
 const QUALITY = {
-  low: { pr: 0.75, shadow: 0, bloom: false, msaa: 0 },
-  medium: { pr: 1.25, shadow: 1024, bloom: true, msaa: 0 },
-  high: { pr: 1.75, shadow: 2048, bloom: true, msaa: 4 },
-  ultra: { pr: 2.5, shadow: 4096, bloom: true, msaa: 4 },
+  low: { pr: 0.75, shadow: 0, bloom: false, bloomRes: 0, msaa: 0, detail: 0.5, skyCache: true },
+  medium: { pr: 1.25, shadow: 1024, bloom: true, bloomRes: 0.4, msaa: 0, detail: 0.65, skyCache: true },
+  high: { pr: 1.75, shadow: 2048, bloom: true, bloomRes: 0.5, msaa: 4, detail: 0.9, skyCache: false },
+  ultra: { pr: 2.5, shadow: 4096, bloom: true, bloomRes: 0.5, msaa: 4, detail: 1, skyCache: false },
 };
 const FOG = ['#2b3669', '#2e2859', '#3d2657', '#1e3e66', '#272c59', '#402d57', '#1d1b48', '#152548'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,11 +51,13 @@ class Game {
     if (params.get('q') && QUALITY[params.get('q')]) this.profile.quality = params.get('q');
     this.q = QUALITY[this.profile.quality];
     setMaterialQuality(this.profile.quality);
+    Builder.detail = this.q.detail;
     this.mode = 'menu'; this.solo = false; this.round = -1; this.role = null; this.hostPw = '';
     this.remotes = new Map();
     this.audio = new Audio(); this.net = new Net();
     this.clock = new THREE.Clock(); this.tMenu = 0;
     this.prScale = 1; this.frameAvg = 16;
+    this.fogColors = FOG.map((c) => new THREE.Color(c)); this.hemiLow = new THREE.Color('#9ab8ff'); this.hemiHigh = new THREE.Color('#b8ffe0');
   }
 
   async boot() {
@@ -66,7 +71,7 @@ class Game {
     await step(25, 'Wrapping presents and baking gingerbread…');
     this.world = new World(this.scene, this.route);
     await step(70, 'Hanging the lights…');
-    this.sky = new Sky(this.scene, { mobile: MOBILE || this.profile.quality === 'low' });
+    this.sky = new Sky(this.scene, { mobile: MOBILE || this.profile.quality === 'low', cache: this.q.skyCache, renderer: this.renderer });
     this.fx = new FX(this.scene);
     this.player = new Player(this.world);
     this.cam = new FollowCam(this.camera, this.world);
@@ -95,9 +100,9 @@ class Game {
   // ---------------------------------------------------------------- rendering
   initRenderer() {
     const canvas = $('game');
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.bloom, powerPreference: 'high-performance', stencil: false }));
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
-    r.shadowMap.enabled = this.q.shadow > 0; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.enabled = this.q.shadow > 0; r.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     const scene = (this.scene = new THREE.Scene());
     scene.fog = new THREE.FogExp2(FOG[0], 0.0085);
     this.camera = new THREE.PerspectiveCamera(MOBILE ? 68 : 62, innerWidth / innerHeight, 0.1, 1500);
@@ -109,7 +114,7 @@ class Game {
     moon.castShadow = this.q.shadow > 0;
     if (moon.castShadow) {
       moon.shadow.mapSize.set(this.q.shadow, this.q.shadow);
-      const c = moon.shadow.camera; c.left = -18; c.right = 18; c.top = 18; c.bottom = -18; c.near = 1; c.far = 160;
+      const c = moon.shadow.camera; c.left = -18; c.right = 18; c.top = 18; c.bottom = -18; c.near = 4; c.far = 82; // light sits ~43 m away: only nearby casters are drawn
       moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.035;
     }
     scene.add(moon, moon.target);
@@ -145,7 +150,7 @@ class Game {
     const pr = Math.min(devicePixelRatio || 1, this.q.pr) * this.prScale;
     this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
-    this.bloom.resolution.set(w * pr * 0.5, h * pr * 0.5);
+    this.bloom.resolution.set(w * pr * (this.q.bloomRes || 0.5), h * pr * (this.q.bloomRes || 0.5));
     this.camera.aspect = w / h; this.camera.fov = w < h ? 78 : MOBILE ? 68 : 62; this.camera.updateProjectionMatrix();
   }
   setQuality(q) {
@@ -551,26 +556,26 @@ class Game {
     this.sky.update(performance.now() / 1000, this.camera, alt);
     // fog colour and thickness follow the level band you're in
     const li = levelAt(this.route, this.camera.position.y);
-    const target = new THREE.Color(FOG[li]);
-    this.scene.fog.color.lerp(target, Math.min(1, dt * 1.5));
+    this.scene.fog.color.lerp(this.fogColors[li], Math.min(1, dt * 1.5));
     this.scene.fog.density = 0.0105 - alt * 0.0062;
-    this.hemi.color.set('#9ab8ff').lerp(new THREE.Color('#b8ffe0'), alt * 0.25);
+    this.hemi.color.copy(this.hemiLow).lerp(this.hemiHigh, alt * 0.25);
+    this.world.cull(this.camera.position, this.scene.fog.density);
     // moon shadow follows the focus point
     const host = this.role === 'host', f = playing && !host ? this.player : this.cam.target;
-    this.moon.position.set(f.x - 30, f.y + 55, f.z - 45); this.moon.target.position.set(f.x, f.y, f.z);
+    this.moon.position.set(f.x - 17, f.y + 32, f.z - 26); this.moon.target.position.set(f.x, f.y, f.z);
     const lf = host ? this.cam.target : this.player;
     this.lantern.position.set(lf.x, lf.y + 2.3, lf.z);
     this.audio.setWind(alt, playing ? Math.abs(this.player.vy) : 0);
-    this.composer.render();
+    if (this.q.bloom) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   }
 
   autoResolution() {
-    // keep phones smooth: trade pixels for frame rate, slowly, with hysteresis
-    this.resT = (this.resT || 0) + 1;
-    if (this.resT < 90) return;
-    this.resT = 0;
-    if (this.frameAvg > 24 && this.prScale > 0.55) { this.prScale = Math.max(0.55, this.prScale - 0.1); this.resize(); }
-    else if (this.frameAvg < 15 && this.prScale < 1) { this.prScale = Math.min(1, this.prScale + 0.05); this.resize(); }
+    // keep phones smooth: trade pixels for frame rate, quickly down and slowly back up
+    this.resN = (this.resN || 0) + 1;
+    if (this.resN < 45) return;
+    this.resN = 0;
+    if (this.frameAvg > 20 && this.prScale > 0.5) { this.prScale = Math.max(0.5, this.prScale - 0.1); this.resize(); }
+    else if (this.frameAvg < 13.5 && this.prScale < 1) { this.prScale = Math.min(1, this.prScale + 0.05); this.resize(); }
   }
 
   updatePlay(dt, now) {
