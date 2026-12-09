@@ -7,7 +7,7 @@ export class Input {
     this.jump = false; this.jumpPressed = false; this.respawnPressed = false; this.zoom = 0;
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.stick = null; this.lookTouch = null; this.jumpTouch = null; this.enabled = true;
-    this.lastLookAt = 0;
+    this.lastLookAt = 0; this.lmb = false;
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       if (!this.keys.has(e.code) && (e.code === 'Space')) this.jumpPressed = true;
@@ -20,8 +20,10 @@ export class Input {
 
     // mouse: drag to look (or pointer lock after a click while playing)
     let drag = false;
-    el.addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) drag = true; });
-    addEventListener('mouseup', () => (drag = false));
+    // left button is also jump (hold for a higher jump); dragging with either button still looks around
+    el.addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) drag = true; if (e.button === 0) { this.lmb = true; this.jumpPressed = true; } });
+    addEventListener('mouseup', (e) => { drag = false; if (e.button === 0) this.lmb = false; });
+    addEventListener('blur', () => (this.lmb = false));
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === el || drag) { this.look.x += e.movementX * 0.0032; this.look.y += e.movementY * 0.0032; this.lastLookAt = performance.now(); }
     });
@@ -89,7 +91,7 @@ export class Input {
     if (k.has('KeyS') || k.has('ArrowDown')) my -= 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
-    if (k.has('Space')) jump = true;
+    if (k.has('Space') || this.lmb) jump = true;
     const walk = k.has('ShiftLeft') || k.has('ShiftRight');
     let l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
     if (walk) { mx *= 0.45; my *= 0.45; }
