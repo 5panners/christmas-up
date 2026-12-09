@@ -15,15 +15,28 @@ Everything (models, textures, sky, music) is procedural; there are no asset file
 - **Short Climb**: everyone starts on the ground; first to reach the top checkpoint of a chosen level wins.
 - Checkpoints on/off (off = fall and you lose your progress).
 
-## Run
+## Play: host + phones
+Like the Santa Claude quiz, the game has two modes and needs no game server (it is plain static hosting):
+
+- **Host on the big screen**: open the page on a TV or laptop, tap *Host on the big screen*, pick a **game password**.
+  The screen shows a QR code (and the address) for https://5panners.github.io/christmas-up/ , the players who have
+  joined, and the minigame settings. The host doesn't play: once started, it becomes a spectator view with a
+  directed camera that cuts between chase, orbit, hero, head-to-head and whole-tower shots and jumps to highlights
+  (a tumble, a new level, a finish), plus live cards for every climber: height, level, best height, speed, falls, metres to go.
+- **Join on my phone**: scan the QR code, tap *Join on my phone*, type a name, pick a character and enter the same
+  password (up to 4 players).
+- **Practice solo** works on its own.
+
+Networking is WebRTC via PeerJS: the host registers a peer id derived from the password, phones connect to it (a
+reliable channel for events and an unordered one for the 20 Hz movement stream) and the host relays movement between
+phones, keeps the authoritative finish order and the start clock.
+
+## Run locally
 ```bash
-npm install   # once, installs ws
-npm start     # http://localhost:8115
+npm start     # http://localhost:8115, just a static file server
 ```
-The server prints a `http://<your-ip>:8115` address. Phones on the same Wi-Fi open it, pick a character, and log in
-with the same **room name and password** (the first person to use a room name sets its password; it is stored
-only as a salted scrypt hash in memory). Game traffic goes phone-to-phone over WebRTC DataChannels; if a link
-can't open, the server relays it. Practice solo works without the server.
+Open it on one device as host. For other devices to join, they open the published page (the QR code), or pass
+`?join=<url>` to the host page to make the QR point at another address.
 
 Controls: phone thumbstick (left), drag to look (right), big Jump button, ⟲ back to checkpoint.
 Desktop: WASD/arrows, Space (hold for higher), drag or double-click to lock the mouse, wheel zoom, R checkpoint, Esc menu.

@@ -2,6 +2,25 @@
 // isn't steering the view (phones), smoothing, and pull-in so platforms never block the view.
 import * as THREE from 'three';
 
+// How far a camera can sit from (tx,ty,tz) along dir before ground or a platform gets in the way.
+export function clearDistance(world, tx, ty, tz, dir, dist) {
+  let want = dist;
+  const cols = world.near(tx, ty, tz, dist + 1);
+  for (let s = 0.6; s <= dist; s += 0.35) {
+    const x = tx + dir.x * s, y = ty + dir.y * s, z = tz + dir.z * s;
+    if (y < world.groundHeight(x, z) + 0.3) { want = Math.min(want, s - 0.2); break; }
+    let hit = false;
+    for (const c of cols) {
+      if (y > c.top + 0.15 || y < c.bottom - 0.15) continue;
+      const dx = x - c.x, dz = z - c.z;
+      if (c.t === 'box') { const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + 0.15 && Math.abs(lz) < c.hz + 0.15) { hit = true; break; } }
+      else if (dx * dx + dz * dz < (c.r + 0.15) ** 2) { hit = true; break; }
+    }
+    if (hit) { want = Math.max(1.2, s - 0.4); break; }
+  }
+  return want;
+}
+
 export class FollowCam {
   constructor(camera, world) {
     this.camera = camera; this.world = world;
@@ -40,20 +59,7 @@ export class FollowCam {
 
     const cp = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     // pull in when a collider is between the player and the camera
-    let want = this.dist;
-    const cols = this.world.near(this.target.x, this.target.y, this.target.z, this.dist + 1);
-    for (let s = 0.6; s <= this.dist; s += 0.35) {
-      const x = this.target.x + dir.x * s, y = this.target.y + dir.y * s, z = this.target.z + dir.z * s;
-      if (y < this.world.groundHeight(x, z) + 0.3) { want = Math.min(want, s - 0.2); break; }
-      let hit = false;
-      for (const c of cols) {
-        if (y > c.top + 0.15 || y < c.bottom - 0.15) continue;
-        const dx = x - c.x, dz = z - c.z;
-        if (c.t === 'box') { const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + 0.15 && Math.abs(lz) < c.hz + 0.15) { hit = true; break; } }
-        else if (dx * dx + dz * dz < (c.r + 0.15) ** 2) { hit = true; break; }
-      }
-      if (hit) { want = Math.max(1.2, s - 0.4); break; }
-    }
+    const want = clearDistance(this.world, this.target.x, this.target.y, this.target.z, dir, this.dist);
     this.cur += (want - this.cur) * (want < this.cur ? 1 - Math.exp(-dt * 25) : 1 - Math.exp(-dt * 3));
     this.camera.position.copy(this.target).addScaledVector(dir, this.cur);
     this.camera.lookAt(this.target.x, this.target.y + 0.2, this.target.z);

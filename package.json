@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Christmas vertical-climb party game for up to 4 phones over WebRTC",
+  "description": "Christmas vertical-climb party game: a big-screen host plus up to 4 phones, over WebRTC (PeerJS)",
   "scripts": {
     "start": "node server.js 8115",
     "test": "node tools/check-route.mjs"
   },
-  "dependencies": { "ws": "^8.18.0" }
+  "dependencies": {}
 }

@@ -10,6 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Mountains+of+Christmas:wght@700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -29,33 +31,63 @@
     <p id="loadMsg">Wrapping presents…</p>
   </div>
 
-  <!-- title / login -->
+  <!-- title: host or join -->
   <div id="title" class="screen">
     <div class="panel">
       <div class="logo small"><span>Christmas</span><span>Up</span></div>
       <p class="tag">Race up a magical Christmas tower with up to 4 friends. First to the star wins!</p>
+      <div class="btns col">
+        <button id="btnGoHost" class="big">Host on the big screen</button>
+        <button id="btnGoJoin" class="big join">Join on my phone</button>
+        <button id="btnSolo" class="ghost">Practice solo</button>
+      </div>
+      <p class="hint center">Host on a TV or laptop. Up to 4 players join from their phones with the host's password.</p>
+    </div>
+  </div>
+
+  <!-- host: pick a password -->
+  <div id="hostSetup" class="screen">
+    <div class="panel">
+      <h2>Host a game</h2>
+      <p class="hint">Pick a password and tell it to up to 4 players. This screen becomes the big-screen view of the climb with live heights and stats.</p>
+      <label>Game password <input id="inHostPw" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. mistletoe"></label>
+      <div class="btns">
+        <button id="btnOpen" class="big">Open game</button>
+        <button id="btnBackH" class="ghost">Back</button>
+      </div>
+      <p id="hostErr" class="err"></p>
+    </div>
+  </div>
+
+  <!-- player: join with name, character and password -->
+  <div id="join" class="screen">
+    <div class="panel">
+      <div class="logo small"><span>Christmas</span><span>Up</span></div>
       <label>Your name <input id="inName" maxlength="14" autocomplete="nickname" placeholder="Elf"></label>
       <div class="chars" id="chars"></div>
-      <div class="row">
-        <label>Room <input id="inRoom" maxlength="24" autocomplete="off" placeholder="e.g. smith-family"></label>
-        <label>Password <input id="inPass" type="password" maxlength="64" autocomplete="off" placeholder="••••"></label>
-      </div>
-      <p class="hint">First person to use a room name sets its password. Everyone else types the same room and password.</p>
+      <label>Game password <input id="inPass" type="password" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="From the host's screen"></label>
       <div class="btns">
-        <button id="btnJoin" class="big">Join room</button>
-        <button id="btnSolo" class="ghost">Practice solo</button>
+        <button id="btnJoin" class="big">Join</button>
+        <button id="btnBackJ" class="ghost">Back</button>
       </div>
       <p id="loginErr" class="err"></p>
     </div>
   </div>
 
-  <!-- lobby -->
-  <div id="lobby" class="screen">
-    <div class="panel">
-      <h2>Room <b id="lobbyRoom"></b></h2>
-      <p class="hint">Friends on this Wi-Fi open <b id="lobbyUrl"></b> on their phone and log in to the same room.</p>
-      <div id="slots" class="slots"></div>
-      <div id="hostSet" class="settings">
+  <!-- host lobby: QR, players, settings -->
+  <div id="hostLobby" class="screen left">
+    <div class="panel wide">
+      <h2>Grab your phones</h2>
+      <div class="qrrow">
+        <div id="qr" class="qr"></div>
+        <div class="qrtext">
+          <b class="scan">Scan to join</b>
+          <p>Or open <code id="joinUrl"></code> on your phone, tap <b>Join on my phone</b>, then type your name and the game password.</p>
+          <p class="pw">Password <button id="btnPw" class="ghost tiny" title="Show or hide">••••••</button></p>
+        </div>
+      </div>
+      <div id="slotsH" class="slots"></div>
+      <div class="settings">
         <label>Minigame
           <select id="selMode">
             <option value="full">The Great Climb · all 8 levels to the star</option>
@@ -65,9 +97,20 @@
         <label id="lvlWrap">Finish line: top of level <select id="selLevel"></select></label>
         <label class="check"><input type="checkbox" id="chkCp" checked> Checkpoints (respawn at the last level you reached)</label>
       </div>
+      <div class="btns">
+        <button id="btnStart" class="big" disabled>Waiting for players…</button>
+        <button id="btnClose" class="ghost">Close game</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- player lobby -->
+  <div id="lobby" class="screen">
+    <div class="panel">
+      <h2>You're in! 🎄</h2>
+      <div id="slots" class="slots"></div>
       <p id="guestSet" class="hint"></p>
       <div class="btns">
-        <button id="btnStart" class="big">Start!</button>
         <button id="btnLeave" class="ghost">Leave</button>
       </div>
     </div>
@@ -111,6 +154,10 @@
     <button id="btnMenu" aria-label="Menu">☰</button>
     <div id="names"></div>
     <div id="toast"></div>
+    <div id="hCards"></div>
+    <div id="hShot"></div>
+    <div id="hFeed"></div>
+    <button id="btnHostEnd" class="ghost">End race</button>
   </div>
 
   <!-- touch controls -->

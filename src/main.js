@@ -11,6 +11,7 @@ import { Sky } from './sky.js';
 import { Player } from './player.js';
 import { Character, CHARACTERS, SLOT_COLORS } from './characters.js';
 import { FollowCam } from './camera.js';
+import { Director } from './director.js';
 import { Input } from './input.js';
 import { Net } from './net.js';
 import { Audio } from './audio.js';
@@ -20,6 +21,8 @@ import { setMaterialQuality } from './materials.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const MOBILE = matchMedia('(pointer: coarse)').matches;
+// where phones go to join: the published page (override with ?join= when testing elsewhere)
+const JOIN_URL = params.get('join') || 'https://5panners.github.io/christmas-up/';
 const QUALITY = {
   low: { pr: 0.75, shadow: 0, bloom: false, msaa: 0 },
   medium: { pr: 1.25, shadow: 1024, bloom: true, msaa: 0 },
@@ -35,7 +38,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 function loadProfile() {
   let p = {};
   try { p = JSON.parse(localStorage.getItem('tinsel.profile') || '{}'); } catch { /* private mode */ }
-  return { name: p.name || '', char: CHARACTERS[p.char] ? p.char : 'elf', room: p.room || '', quality: QUALITY[p.quality] ? p.quality : MOBILE ? 'medium' : 'high', music: p.music !== false, sound: p.sound !== false };
+  return { name: p.name || '', char: CHARACTERS[p.char] ? p.char : 'elf', quality: QUALITY[p.quality] ? p.quality : MOBILE ? 'medium' : 'high', music: p.music !== false, sound: p.sound !== false };
 }
 function saveProfile(p) { try { localStorage.setItem('tinsel.profile', JSON.stringify(p)); } catch { /* ignore */ } }
 
@@ -45,7 +48,7 @@ class Game {
     if (params.get('q') && QUALITY[params.get('q')]) this.profile.quality = params.get('q');
     this.q = QUALITY[this.profile.quality];
     setMaterialQuality(this.profile.quality);
-    this.mode = 'menu'; this.solo = false; this.round = -1;
+    this.mode = 'menu'; this.solo = false; this.round = -1; this.role = null; this.hostPw = '';
     this.remotes = new Map();
     this.audio = new Audio(); this.net = new Net();
     this.clock = new THREE.Clock(); this.tMenu = 0;
@@ -67,6 +70,7 @@ class Game {
     this.fx = new FX(this.scene);
     this.player = new Player(this.world);
     this.cam = new FollowCam(this.camera, this.world);
+    this.dir = new Director(this.camera, this.world);
     this.input = new Input($('game'), MOBILE ? $('touch') : null);
     if (!MOBILE) $('touch').remove();
     await step(80, 'Painting the climbers…');
@@ -161,10 +165,10 @@ class Game {
 
   // ---------------------------------------------------------------- UI
   show(id) {
-    for (const s of ['title', 'lobby', 'results', 'pause']) $(s).classList.toggle('on', s === id);
+    for (const s of ['title', 'hostSetup', 'join', 'hostLobby', 'lobby', 'results', 'pause']) $(s).classList.toggle('on', s === id);
     const playing = id === null;
     $('hud').classList.toggle('on', this.mode === 'race' || this.mode === 'countdown');
-    $('touch')?.classList.toggle('on', playing && (this.mode === 'race' || this.mode === 'countdown'));
+    $('touch')?.classList.toggle('on', playing && this.role !== 'host' && (this.mode === 'race' || this.mode === 'countdown'));
     document.body.classList.toggle('playing', playing);
     this.input && (this.input.enabled = playing);
     this.screen = id;
@@ -180,7 +184,7 @@ class Game {
 
   bindUi() {
     const p = this.profile;
-    $('inName').value = p.name; $('inRoom').value = p.room;
+    $('inName').value = p.name;
     const chars = $('chars');
     chars.innerHTML = Object.entries(CHARACTERS).map(([k, c]) => `<div class="char${k === p.char ? ' on' : ''}" data-k="${k}"><img src="${this.portraits[k]}" alt="">${c.short}</div>`).join('');
     chars.addEventListener('click', (e) => {
@@ -192,25 +196,51 @@ class Game {
     const opts = LEVELS.map((l, i) => `<option value="${i}">${i + 1}. ${l.name}</option>`).join('');
     $('selLevel').innerHTML = opts;
     const unlock = () => { this.audio.unlock(); this.audio.musicOn = p.music; this.audio.setMuted(!p.sound); };
-    $('btnJoin').onclick = async () => {
-      unlock(); this.fullscreen();
-      p.name = $('inName').value.trim() || CHARACTERS[p.char].short; p.room = $('inRoom').value.trim(); saveProfile(p);
-      const pass = $('inPass').value;
-      $('loginErr').textContent = '';
-      if (p.room.length < 2) { $('loginErr').textContent = 'Pick a room name (at least 2 letters).'; return; }
-      if (pass.length < 3) { $('loginErr').textContent = 'Pick a password (at least 3 characters).'; return; }
-      $('btnJoin').disabled = true;
-      try { await this.net.connect(); this.net.login(p.room, pass, p.name, p.char); }
-      catch (e) { $('loginErr').textContent = e.message + ' Solo practice still works.'; }
-      $('btnJoin').disabled = false;
-    };
-    $('btnSolo').onclick = () => { unlock(); this.fullscreen(); p.name = $('inName').value.trim() || CHARACTERS[p.char].short; saveProfile(p); this.startSolo(0); };
-    for (const id of ['inName', 'inRoom', 'inPass']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
+    const nameNow = () => { p.name = $('inName').value.trim() || CHARACTERS[p.char].short; saveProfile(p); return p.name; };
+    $('btnGoHost').onclick = () => { unlock(); this.fullscreen(); $('hostErr').textContent = ''; this.show('hostSetup'); setTimeout(() => $('inHostPw').focus(), 50); };
+    $('btnGoJoin').onclick = () => { unlock(); this.fullscreen(); $('loginErr').textContent = ''; this.show('join'); };
+    $('btnBackH').onclick = () => this.show('title');
+    $('btnBackJ').onclick = () => this.show('title');
+    $('btnSolo').onclick = () => { unlock(); this.fullscreen(); nameNow(); this.startSolo(0); };
 
+    // join as a player on a phone
+    $('btnJoin').onclick = async () => {
+      unlock(); this.fullscreen(); nameNow();
+      const pass = $('inPass').value.trim();
+      $('loginErr').textContent = '';
+      if (pass.length < 3) { $('loginErr').textContent = 'Type the game password from the host (at least 3 characters).'; return; }
+      $('btnJoin').disabled = true; $('btnJoin').textContent = 'Connecting…';
+      this.role = 'player'; this.solo = false;
+      try { await this.net.join(pass, p.name, p.char); }
+      catch (e) { this.role = null; $('loginErr').textContent = e.message; }
+      $('btnJoin').disabled = false; $('btnJoin').textContent = 'Join';
+    };
+    for (const id of ['inName', 'inPass']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
+
+    // host the game on the big screen
+    $('btnOpen').onclick = async () => {
+      unlock();
+      const pw = $('inHostPw').value.trim();
+      $('hostErr').textContent = '';
+      if (pw.length < 3) { $('hostErr').textContent = 'Pick a password with at least 3 characters.'; return; }
+      $('btnOpen').disabled = true; $('btnOpen').textContent = 'Opening…';
+      this.hostPw = pw; this.role = 'host'; this.solo = false; this.round = -1; this.clearRemotes();
+      document.body.classList.add('host');
+      try { await this.net.host(pw); }
+      catch (e) { this.role = null; document.body.classList.remove('host'); $('hostErr').textContent = e.message; }
+      $('btnOpen').disabled = false; $('btnOpen').textContent = 'Open game';
+    };
+    $('inHostPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnOpen').click(); });
     const sendSettings = () => this.net.settings({ mode: $('selMode').value, level: +$('selLevel').value, checkpoints: $('chkCp').checked });
     $('selMode').onchange = sendSettings; $('selLevel').onchange = sendSettings; $('chkCp').onchange = sendSettings;
     $('btnStart').onclick = () => { this.audio.play('ui'); this.net.start(); };
-    $('btnLeave').onclick = () => { this.net.leave(); this.clearRemotes(); this.mode = 'menu'; this.show('title'); };
+    $('btnClose').onclick = () => this.leaveGame();
+    $('btnHostEnd').onclick = () => this.net.end();
+    $('btnPw').onclick = () => { this.pwShown = !this.pwShown; $('btnPw').textContent = this.pwShown ? this.hostPw : '••••••'; };
+    $('joinUrl').textContent = JOIN_URL.replace(/^https?:\/\//, '');
+    this.drawQr(JOIN_URL);
+
+    $('btnLeave').onclick = () => this.leaveGame();
     $('btnResOk').onclick = () => { if (this.solo) { this.startSolo(this.soloLevel || 0); } else this.afterResults(); };
 
     $('btnMenu').onclick = () => this.show('pause');
@@ -219,24 +249,41 @@ class Game {
     $('selQ').value = p.quality; $('selQ').onchange = () => this.setQuality($('selQ').value);
     $('chkMusic').checked = p.music; $('chkMusic').onchange = () => { p.music = this.audio.musicOn = $('chkMusic').checked; saveProfile(p); };
     $('chkSound').checked = p.sound; $('chkSound').onchange = () => { p.sound = $('chkSound').checked; this.audio.setMuted(!p.sound); saveProfile(p); };
-    $('btnEnd').onclick = () => { if (this.solo) { this.show(null); this.startSolo(this.soloLevel || 0); } else { this.net.end(); this.show(null); } };
-    $('btnQuit').onclick = () => { if (!this.solo) this.net.leave(); this.clearRemotes(); this.solo = false; this.mode = 'menu'; this.show('title'); };
-    addEventListener('keydown', (e) => { if (e.code === 'Escape' && (this.mode === 'race' || this.mode === 'countdown')) this.show(this.screen === 'pause' ? null : 'pause'); });
-    $('lobbyUrl').textContent = location.host;
+    $('btnEnd').onclick = () => { this.show(null); this.startSolo(this.soloLevel || 0); };
+    $('btnQuit').onclick = () => this.leaveGame();
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.role !== 'host' && (this.mode === 'race' || this.mode === 'countdown')) this.show(this.screen === 'pause' ? null : 'pause'); });
+  }
+  leaveGame() {
+    this.net.leave(); this.clearRemotes(); this.solo = false; this.role = null; this.mode = 'menu';
+    document.body.classList.remove('host'); this.sendT = 0; this.show('title');
+  }
+  drawQr(text) {
+    const box = $('qr');
+    if (typeof qrcode === 'undefined') { box.style.display = 'none'; return; } // library blocked: the written URL still works
+    const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+    const n = qr.getModuleCount(), quiet = 1, sz = Math.ceil(480 / (n + quiet * 2)), size = (n + quiet * 2) * sz;
+    const cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, size, size); cx.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) cx.fillRect((c + quiet) * sz, (r + quiet) * sz, sz, sz);
+    box.replaceChildren(cv);
   }
   fullscreen() { if (MOBILE && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); }
 
   // ---------------------------------------------------------------- networking
   bindNet() {
     const n = this.net;
-    n.on('error', (m) => { $('loginErr').textContent = m; if (this.screen !== 'title') this.toast(m); });
-    n.on('disconnected', () => { if (!this.solo && this.mode !== 'menu') { this.clearRemotes(); this.mode = 'menu'; this.show('title'); $('loginErr').textContent = 'Lost connection to the server.'; } });
+    n.on('error', (m) => { if (this.screen === 'join') $('loginErr').textContent = m; else this.toast(m, 4000); });
+    n.on('disconnected', () => {
+      if (this.role !== 'player') return;
+      this.clearRemotes(); this.role = null; this.mode = 'menu'; this.show('join'); $('loginErr').textContent = 'The host closed the game or the connection dropped.';
+    });
     n.on('room', (room, prev) => this.onRoom(room, prev));
     n.on('left', (id) => { const r = this.remotes.get(id); if (r) this.toast(`${r.name} left`); this.dropRemote(id); });
     n.on('msg', (from, m) => this.onPeer(from, m));
   }
   onRoom(room, prev) {
     if (!room) return;
+    if (this.role === 'host') return this.onHostRoom(room, prev);
     if (!prev) { this.audio.play('join'); this.solo = false; }
     this.syncRemotes(room);
     const me = room.players.find((p) => p.id === this.net.id);
@@ -248,22 +295,38 @@ class Game {
     else if (this.screen !== 'results') { this.mode = 'lobby'; this.show('lobby'); }
     this.renderLobby(room);
   }
-  renderLobby(room) {
-    $('lobbyRoom').textContent = room.name;
-    const host = room.hostId === this.net.id;
-    const slots = [0, 1, 2, 3].map((s) => {
+  slotCards(room) {
+    return [0, 1, 2, 3].map((s) => {
       const p = room.players.find((x) => x.slot === s);
       if (!p) return `<div class="slot empty" style="--c:${SLOT_COLORS[s]}">Waiting for player…</div>`;
-      return `<div class="slot" style="--c:${SLOT_COLORS[s]}"><img src="${this.portraits[p.char] || ''}" alt=""><div><div class="nm">${esc(p.name)}${p.id === room.hostId ? ' <span class="crown">♛</span>' : ''}</div><div class="sub">${CHARACTERS[p.char]?.name || ''}${p.id === this.net.id ? ' · you' : ''}</div></div></div>`;
-    });
-    $('slots').innerHTML = slots.join('');
+      return `<div class="slot" style="--c:${SLOT_COLORS[s]}"><img src="${this.portraits[p.char] || ''}" alt=""><div><div class="nm">${esc(p.name)}</div><div class="sub">${CHARACTERS[p.char]?.name || ''}${p.id === this.net.id ? ' · you' : ''}</div></div></div>`;
+    }).join('');
+  }
+  modeText(s) { return s.mode === 'full' ? 'The Great Climb' : `Short Climb · to the top of ${esc(LEVELS[s.level].name)}`; }
+  renderLobby(room) {
+    $('slots').innerHTML = this.slotCards(room);
     const s = room.settings;
-    $('hostSet').style.display = host ? '' : 'none';
+    $('guestSet').innerHTML = `Minigame: <b>${this.modeText(s)}</b> · checkpoints ${s.checkpoints ? 'on' : 'off'}<br>Watch the big screen. The host starts the game.`;
+  }
+  // ---- host (big screen) lobby and race
+  onHostRoom(room) {
+    this.syncRemotes(room);
+    if (room.state === 'race' && room.round !== this.round) { this.round = room.round; this.startHostRace(room); return; }
+    if (room.state === 'race') { this.updateFinishes(room); return; }
+    // lobby
+    if (this.mode === 'race' || this.mode === 'countdown') { // the race was ended early: show the standings for a few seconds
+      this.mode = 'lobby'; this.showResults(room, true);
+      clearTimeout(this.resT); this.resT = setTimeout(() => { if (this.screen === 'results') this.show('hostLobby'); }, 8000);
+    } else { clearTimeout(this.resT); this.mode = 'lobby'; this.show('hostLobby'); } // includes: results of a finished race are done
+    this.renderHostLobby(room);
+  }
+  renderHostLobby(room) {
+    $('slotsH').innerHTML = this.slotCards(room);
+    const s = room.settings, n = room.players.length;
     $('selMode').value = s.mode; $('selLevel').value = s.level; $('chkCp').checked = s.checkpoints;
     $('lvlWrap').style.display = s.mode === 'level' ? '' : 'none';
-    $('guestSet').style.display = host ? 'none' : '';
-    $('guestSet').innerHTML = `Minigame: <b>${s.mode === 'full' ? 'The Great Climb' : `Short Climb · to the top of ${esc(LEVELS[s.level].name)}`}</b> · checkpoints ${s.checkpoints ? 'on' : 'off'}<br>Waiting for the host to start…`;
-    $('btnStart').style.display = host ? '' : 'none';
+    $('btnStart').disabled = n === 0;
+    $('btnStart').textContent = n === 0 ? 'Waiting for players…' : `Start with ${n} player${n > 1 ? 's' : ''}!`;
   }
   syncRemotes(room) {
     const ids = new Set();
@@ -276,7 +339,7 @@ class Game {
         const ch = new Character(p.char, SLOT_COLORS[p.slot]);
         this.scene.add(ch.root, ch.blob);
         const el = document.createElement('div'); el.className = 'nm'; $('names').appendChild(el);
-        r = { id: p.id, ch, charKind: p.char, buf: [], el, x: 0, y: -100, z: 0, yaw: 0, a: 0, maxY: 0, cp: 0, speed: 0 };
+        r = { id: p.id, ch, charKind: p.char, buf: [], el, x: 0, y: -100, z: 0, yaw: 0, a: 0, maxY: 0, cp: 0, speed: 0, falls: 0, yh: [], fallCool: 0 };
         const sp = this.world.spawnPoint(0, p.slot); Object.assign(r, { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw });
         this.remotes.set(p.id, r);
       }
@@ -292,7 +355,11 @@ class Game {
       r.buf.push({ k: m.k, x: m.p[0], y: m.p[1], z: m.p[2], yaw: m.r, a: m.a, s: m.v });
       if (r.buf.length > 30) r.buf.shift();
       r.maxY = Math.max(r.maxY, m.m || 0); r.cp = m.c || 0;
-    } else if (m.t === 'cp') { this.toast(`${r.name} reached ${LEVELS[m.c]?.name || 'a checkpoint'}!`); }
+    } else if (m.t === 'cp') {
+      const where = LEVELS[m.c]?.name || 'a checkpoint';
+      if (this.role === 'host') { this.feed(`${r.name} reached Level ${m.c + 1} · ${where}`, r.slot); this.dir.cue('level', r.id, 5); }
+      else this.toast(`${r.name} reached ${where}!`);
+    }
   }
 
   // ---------------------------------------------------------------- race
@@ -326,8 +393,8 @@ class Game {
     this.mode = 'countdown'; this.lastCount = 99;
     $('touch')?.classList.toggle('nocp', !this.settings.checkpoints);
     $('btnRespawn').style.display = this.settings.checkpoints ? '' : 'none';
-    $('btnEnd').style.display = this.solo || this.net.isHost ? '' : 'none';
-    $('btnEnd').textContent = this.solo ? 'Restart climb' : 'End race for everyone';
+    $('btnEnd').style.display = this.solo ? '' : 'none';
+    $('btnEnd').textContent = 'Restart climb';
     this.show(null);
     const lv = LEVELS[lvl];
     this.banner(this.settings.mode === 'level' ? `Short Climb · finish level ${lvl + 1}` : this.solo ? 'Practice' : 'The Great Climb', this.settings.mode === 'level' ? lv.name : 'Reach the Star!', 3200);
@@ -360,8 +427,18 @@ class Game {
   updateFinishes(room) {
     const prev = this.finishes || [];
     this.finishes = room.finishes || [];
-    for (const f of this.finishes) if (!prev.some((x) => x.id === f.id) && f.id !== this.net.id) { const r = this.remotes.get(f.id); if (r) this.toast(`${r.name} reached the star! (${this.finishes.indexOf(f) + 1}${['st', 'nd', 'rd', 'th'][Math.min(3, this.finishes.indexOf(f))]})`, 3000); }
-    if (this.finished && this.finishes.length === room.players.length) this.showResults(room);
+    for (const f of this.finishes) {
+      if (prev.some((x) => x.id === f.id) || f.id === this.net.id) continue;
+      const r = this.remotes.get(f.id); if (!r) continue;
+      const i = this.finishes.indexOf(f), nth = `${i + 1}${['st', 'nd', 'rd', 'th'][Math.min(3, i)]}`;
+      if (this.role === 'host') {
+        this.feed(`${r.name} reached the star! ${nth} · ${fmt(f.time)}`, r.slot); this.dir.cue('finish', r.id, 7);
+        for (let k = 0; k < 5; k++) setTimeout(() => { this.fx.firework(r.x + (Math.random() - 0.5) * 14, r.y + 7 + Math.random() * 7, r.z + (Math.random() - 0.5) * 14); this.audio.play('firework'); }, k * 350);
+        this.audio.play('finish');
+      } else this.toast(`${r.name} reached the star! (${nth})`, 3000);
+    }
+    if (this.role === 'host') { if (room.players.length && this.finishes.length >= room.players.length) this.showResults(room); }
+    else if (this.finished && this.finishes.length === room.players.length) this.showResults(room);
   }
   ranking(room) {
     const list = [];
@@ -384,7 +461,9 @@ class Game {
     $('resTitle').textContent = list[0]?.isMe && list[0].time != null ? 'You win! 🎄' : list[0]?.time != null ? `${list[0].name} wins!` : 'Time!';
     $('resHint').textContent = this.solo ? 'Nice climbing! Go again?' : toLobbyAfter ? 'Back in the lobby. The host can start another round.' : 'Waiting for everyone else… back to the lobby soon.';
     $('btnResOk').textContent = this.solo ? 'Climb again' : 'OK';
-    if (!this.solo && toLobbyAfter) this.mode = 'lobby';
+    $('btnResOk').style.display = this.role === 'host' ? 'none' : '';
+    if (this.role === 'host') $('resHint').textContent = toLobbyAfter ? 'Back to the lobby in a moment…' : 'Everyone is home! Back to the lobby in a moment…';
+    if (this.role === 'host' || (!this.solo && toLobbyAfter)) this.mode = 'lobby';
     this.show('results');
     this.audio.play('ui');
   }
@@ -393,6 +472,58 @@ class Game {
     if (room && room.state === 'lobby') { this.mode = 'lobby'; this.show('lobby'); this.renderLobby(room); }
     else if (room && room.state === 'race') { this.show(null); }
     else this.show('title');
+  }
+
+  // ---------------------------------------------------------------- host: spectate the race
+  startHostRace(room) {
+    this.settings = room.settings; this.finishes = []; this.clock_ = () => this.net.now(); this.startAt = room.startAt;
+    this.mode = 'countdown'; this.lastCount = 99; this.finished = false; this.cardT = 0;
+    for (const r of this.remotes.values()) { r.buf.length = 0; r.maxY = 0; r.cp = 0; r.falls = 0; r.yh = []; r.fallCool = 0; const sp = this.world.spawnPoint(0, r.slot); Object.assign(r, { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw }); }
+    this.dir.reset(); this.me.root.visible = this.me.blob.visible = false;
+    $('hFeed').innerHTML = '';
+    this.show(null);
+    const lvl = this.settings.level | 0;
+    this.banner(this.settings.mode === 'level' ? `Short Climb · finish level ${lvl + 1}` : 'The Great Climb', this.settings.mode === 'level' ? LEVELS[lvl].name : 'Reach the Star!', 3600);
+  }
+  updateSpectate(dt, now) {
+    const elapsed = now - this.startAt;
+    this.tickCountdown(elapsed);
+    const racing = this.mode === 'race', list = [];
+    for (const r of this.remotes.values()) {
+      if (racing) {
+        // a big drop from the highest point of the last 3 seconds is a tumble: count it and cut to it
+        r.yh.push([now, r.y]); while (r.yh.length && now - r.yh[0][0] > 3000) r.yh.shift();
+        r.fallCool = Math.max(0, r.fallCool - dt);
+        let hi = -1e9; for (const h of r.yh) hi = Math.max(hi, h[1]);
+        if (r.fallCool <= 0 && hi - r.y > 7 && !this.finishes.some((f) => f.id === r.id)) {
+          r.falls++; r.fallCool = 5; this.feed(`${r.name} took a tumble! −${Math.round(hi - r.y)} m`, r.slot); this.dir.cue('fall', r.id, 4.5);
+        }
+      }
+      list.push({ id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw });
+    }
+    this.dir.update(dt, list, racing);
+    this.cam.target.copy(this.dir.focus);
+    this.updateHostHud(elapsed, dt);
+  }
+  feed(text, slot) {
+    const f = $('hFeed'), d = document.createElement('div');
+    d.textContent = text; d.style.setProperty('--c', SLOT_COLORS[slot] ?? '#ffcf4a'); f.appendChild(d);
+    while (f.children.length > 3) f.firstChild.remove();
+    setTimeout(() => d.classList.add('out'), 4500); setTimeout(() => d.remove(), 5300);
+  }
+  updateHostHud(elapsed, dt) {
+    $('timer').textContent = fmt(Math.max(0, elapsed));
+    $('hShot').textContent = this.dir.shotName;
+    this.setPins([...this.remotes.values()].map((r) => ({ id: r.id, y: r.y, c: SLOT_COLORS[r.slot], n: r.name })));
+    if ((this.cardT = (this.cardT || 0) - dt) > 0) return;
+    this.cardT = 0.2;
+    const H = this.route.height, fin = (id) => this.finishes.findIndex((f) => f.id === id);
+    const rows = [...this.remotes.values()].sort((a, b) => (fin(a.id) < 0 ? 99 : fin(a.id)) - (fin(b.id) < 0 ? 99 : fin(b.id)) || b.y - a.y);
+    $('hCards').innerHTML = rows.map((r, i) => {
+      const fi = fin(r.id), li = levelAt(this.route, r.y), pct = fi >= 0 ? 100 : Math.max(0, Math.min(100, (r.y / H) * 100));
+      const head = fi >= 0 ? fmt(this.finishes[fi].time) : `${Math.max(0, Math.round(r.y))}<small>m</small>`;
+      return `<div class="hc${fi >= 0 ? ' fin' : ''}" style="--c:${SLOT_COLORS[r.slot]}"><img src="${this.portraits[r.charKind] || ''}" alt=""><div class="nm">${esc(r.name)}<small>Lv ${li + 1} · ${esc(LEVELS[li].name)}</small></div><div class="h">${head}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="st"><span>Best <b>${Math.round(r.maxY)} m</b></span><span><b>${r.speed.toFixed(1)}</b> m/s</span><span><b>${r.falls}</b> fall${r.falls === 1 ? '' : 's'}</span><span>${fi >= 0 ? '★ finished' : `${Math.max(0, Math.round(H - r.y))} m to go`}</span></div><div class="pos">#${i + 1}</div></div>`;
+    }).join('');
   }
 
   // ---------------------------------------------------------------- frame
@@ -405,7 +536,8 @@ class Game {
     const tWorld = playing ? (now - this.startAt) / 1000 + 100 : performance.now() / 1000;
     this.world.update(tWorld, dt, this.camera.position.y);
 
-    if (playing) this.updatePlay(dt, now);
+    if (playing && this.role === 'host') this.updateSpectate(dt, now);
+    else if (playing) this.updatePlay(dt, now);
     else this.updateAttract(dt);
 
     this.updateRemotes(dt);
@@ -419,9 +551,10 @@ class Game {
     this.scene.fog.density = 0.0105 - alt * 0.0062;
     this.hemi.color.set('#9ab8ff').lerp(new THREE.Color('#b8ffe0'), alt * 0.25);
     // moon shadow follows the focus point
-    const f = playing ? this.player : this.cam.target;
+    const host = this.role === 'host', f = playing && !host ? this.player : this.cam.target;
     this.moon.position.set(f.x - 30, f.y + 55, f.z - 45); this.moon.target.position.set(f.x, f.y, f.z);
-    this.lantern.position.set(this.player.x, this.player.y + 2.3, this.player.z);
+    const lf = host ? this.cam.target : this.player;
+    this.lantern.position.set(lf.x, lf.y + 2.3, lf.z);
     this.audio.setWind(alt, playing ? Math.abs(this.player.vy) : 0);
     this.composer.render();
   }
@@ -437,12 +570,7 @@ class Game {
 
   updatePlay(dt, now) {
     const elapsed = now - this.startAt;
-    // countdown
-    if (this.mode === 'countdown') {
-      const left = Math.ceil(-elapsed / 1000);
-      if (left !== this.lastCount && left <= 3 && left > 0) { this.lastCount = left; this.center(String(left)); this.audio.play('count', 0); }
-      if (elapsed >= 0) { this.mode = 'race'; this.center('GO!'); this.audio.play('go'); setTimeout(() => this.center(''), 900); }
-    }
+    this.tickCountdown(elapsed);
     const inp = this.input.poll();
     const racing = this.mode === 'race' && this.screen === null;
     const mv = this.cam.moveVector(inp.mx, inp.my);
@@ -481,6 +609,12 @@ class Game {
     }
     this.updateHud(elapsed);
   }
+  tickCountdown(elapsed) {
+    if (this.mode !== 'countdown') return;
+    const left = Math.ceil(-elapsed / 1000);
+    if (left !== this.lastCount && left <= 3 && left > 0) { this.lastCount = left; this.center(String(left)); this.audio.play('count', 0); }
+    if (elapsed >= 0) { this.mode = 'race'; this.center('GO!'); this.audio.play('go'); setTimeout(() => this.center(''), 900); }
+  }
   center(t) { const c = $('center'); c.textContent = t; c.classList.remove('pop'); void c.offsetWidth; if (t) c.classList.add('pop'); }
 
   placeChar(ch, x, y, z, yaw, state, speed, dt, gd = 0) {
@@ -511,7 +645,7 @@ class Game {
       this.placeChar(r.ch, r.x, r.y, r.z, r.yaw, this.mode === 'lobby' ? 0 : r.a, r.speed, dt, gd);
       // name tag
       const v = new THREE.Vector3(r.x, r.y + 2.1, r.z).project(this.camera);
-      const show = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (this.mode === 'race' || this.mode === 'countdown');
+      const show = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && (this.mode === 'race' || this.mode === 'countdown' || (this.role === 'host' && this.mode === 'lobby' && this.screen === 'hostLobby'));
       r.el.style.display = show ? '' : 'none';
       if (show) { r.el.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; r.el.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px'; }
     }
@@ -524,6 +658,15 @@ class Game {
     return g;
   }
 
+  setPins(pins) {
+    const H = this.route.height, track = $('altTrack');
+    for (const pin of pins) {
+      let el = track.querySelector(`[data-id="${pin.id}"]`);
+      if (!el) { el = document.createElement('div'); el.className = 'pin' + (pin.me ? ' me' : ''); el.dataset.id = pin.id; el.style.setProperty('--c', pin.c); el.textContent = (pin.n || '?')[0].toUpperCase(); track.appendChild(el); }
+      el.style.top = (100 - Math.max(0, Math.min(1, pin.y / H)) * 100) + '%';
+    }
+    for (const el of [...track.children]) if (!pins.some((p) => String(p.id) === el.dataset.id)) el.remove();
+  }
   updateHud(elapsed) {
     const t = this.finished ? this.finishTime : Math.max(0, elapsed);
     $('timer').textContent = fmt(t);
@@ -531,13 +674,7 @@ class Game {
     // altitude pins
     const pins = [{ id: 'me', y: this.player.y, c: SLOT_COLORS[this.slot || 0], me: true, n: this.profile.name }];
     for (const r of this.remotes.values()) pins.push({ id: r.id, y: r.y, c: SLOT_COLORS[r.slot], n: r.name });
-    const track = $('altTrack');
-    for (const pin of pins) {
-      let el = track.querySelector(`[data-id="${pin.id}"]`);
-      if (!el) { el = document.createElement('div'); el.className = 'pin' + (pin.me ? ' me' : ''); el.dataset.id = pin.id; el.style.setProperty('--c', pin.c); el.textContent = (pin.n || '?')[0].toUpperCase(); track.appendChild(el); }
-      el.style.top = (100 - Math.max(0, Math.min(1, pin.y / H)) * 100) + '%';
-    }
-    for (const el of [...track.children]) if (!pins.some((p) => String(p.id) === el.dataset.id)) el.remove();
+    this.setPins(pins);
     $('altVal').textContent = `${Math.max(0, Math.round(this.player.y))} m`;
     // place by height (finishers first)
     if (!this.solo) {
@@ -553,9 +690,13 @@ class Game {
     const t = this.tMenu;
     if (this.mode === 'lobby') {
       const room = this.net.room;
-      const a = t * 0.12;
+      const a = t * 0.12, host = this.role === 'host';
       this.camera.position.set(Math.cos(a) * 9, 3.2, Math.sin(a) * 9);
       this.camera.lookAt(0, 1.4, 0);
+      if (host) { // host screen: the control panel is on the left, so frame the climbers on the right
+        const o = new THREE.Vector3(-1, 0, 0).applyQuaternion(this.camera.quaternion).multiplyScalar(2.6);
+        this.camera.lookAt(o.x, 1.4 + o.y, o.z);
+      }
       this.cam.target.set(0, 1, 0);
       const ids = room ? room.players : [];
       for (const p of ids) {
@@ -564,7 +705,7 @@ class Game {
         if (p.id === this.net.id) { this.player.place({ ...sp, yaw: face }); this.placeChar(this.me, sp.x, sp.y, sp.z, face, Math.sin(t + p.slot) > 0.85 ? 5 : 0, 0, dt); }
         else { const r = this.remotes.get(p.id); if (r) { r.x = sp.x; r.y = sp.y; r.z = sp.z; r.yaw = face; r.buf.length = 0; r.a = Math.sin(t + p.slot) > 0.85 ? 5 : 0; } }
       }
-      this.me.root.visible = this.me.blob.visible = true;
+      this.me.root.visible = this.me.blob.visible = this.role !== 'host';
       return;
     }
     // title: rise and fall along the tower
