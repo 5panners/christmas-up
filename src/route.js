@@ -3,10 +3,10 @@
 // imports this file to prove each jump is reachable with the player's real jump physics.
 
 export const PHYS = { G: 28, JUMP: 11.2, RUN: 7.6, BOUNCE: 17.5, R: 0.36, H: 1.6 };
-export const SEED = 20261224;
+export const SEED = 20261272;
 
 export const LEVELS = [
-  { id: 'village', name: 'Gingerbread Village', steps: 18, gap: [0.8, 2.0], rise: [0.3, 1.1],
+  { id: 'village', name: 'Gingerbread Village', steps: 24, ease: 8, gap: [0.8, 2.0], rise: [0.3, 1.1],
     kinds: { gift: 5, house: 2, snowman: 1, sled: 2, chimney: 1 }, decor: { tree: 4, house: 2, gift: 2, lamp: 2, snowman: 1 } },
   { id: 'workshop', name: "Toymaker's Workshop", steps: 20, gap: [0.9, 2.1], rise: [0.4, 1.2],
     kinds: { block: 4, drum: 2, train: 2, top: 2, nutcracker: 1, gift: 1 }, decor: { block: 3, nutcracker: 2, horse: 2, drum: 1, gift: 2 } },
@@ -137,6 +137,10 @@ function planOverlap(a, b, pad) {
   return d < support(a, dx / d, dz / d) + support(b, -dx / d, -dz / d) + pad;
 }
 
+const lerp = (a, b, t) => a + (b - a) * t;
+// the first steps are a gentle staircase of big presents and houses: low rises, tiny gaps, roomy tops
+const EASY = { kinds: { gift: 3, house: 2 }, rise: [0.5, 0.6], gap: [0.5, 0.9], grow: 0.3 };
+
 export function buildRoute(seed = SEED) {
   const rnd = mulberry32(seed);
   const out = { levels: [], all: [] };
@@ -174,26 +178,32 @@ export function buildRoute(seed = SEED) {
 
     for (let k = 0; k <= def.steps; k++) {
       const isHub = k === def.steps;
-      let kind = isHub ? 'hub' : pickKind(def.kinds, rnd, prev.kind);
+      // 1 on the very first step, fading to 0 over `def.ease` steps
+      const ease = def.ease && !isHub ? Math.max(0, 1 - k / def.ease) : 0;
+      const kinds = ease > 0.2 ? EASY.kinds : def.kinds;
+      const riseR = [lerp(def.rise[0], EASY.rise[0], ease), lerp(def.rise[1], EASY.rise[1], ease)];
+      const gapR = [lerp(def.gap[0], EASY.gap[0], ease), lerp(def.gap[1], EASY.gap[1], ease)];
+      let kind = isHub ? 'hub' : pickKind(kinds, rnd, prev.kind);
       let placed = null;
       for (let tries = 0; tries < 120 && !placed; tries++) {
-        if (tries === 60 && !isHub) kind = pickKind(def.kinds, rnd, prev.kind);
+        if (tries === 60 && !isHub) kind = pickKind(kinds, rnd, prev.kind);
         let h = heading + (rnd() - 0.5) * (tries < 30 ? 1.6 : 4.5);
         const r = Math.hypot(prev.x, prev.z);
         if (r > 20) { const toC = Math.atan2(-prev.z, -prev.x); let dA = ((toC - h + Math.PI * 3) % (Math.PI * 2)) - Math.PI; h += dA * Math.min(1, (r - 20) / 10); }
         const dir = [Math.cos(h), Math.sin(h)];
         const bouncy = prev.bouncy;
-        let rise = bouncy ? 2.4 + rnd() * 0.9 : def.rise[0] + rnd() * (def.rise[1] - def.rise[0]);
+        let rise = bouncy ? 2.4 + rnd() * 0.9 : riseR[0] + rnd() * (riseR[1] - riseR[0]);
         if (!bouncy && !isHub && li > 0 && rnd() < 0.12) rise = -0.4 - rnd() * 0.5;
         if (li === 0) rise = Math.max(rise, 0.5);
         const v0 = bouncy ? PHYS.BOUNCE : PHYS.JUMP;
         const reach = jumpReach(rise, v0);
         const s = makeSpec(kind, 0, prev.y + rise, 0, rnd() * Math.PI * 2, li, rnd);
         if (s.align) s.yaw = -h;
+        if (ease > 0 && s.shape === 'box') { const f = 1 + EASY.grow * ease; s.hx *= f; s.hz *= f; }
         const moving = !!s.move || !!prev.move;
-        let maxGap = Math.min(def.gap[1], reach - 2.6);
+        let maxGap = Math.min(gapR[1], reach - 2.6);
         if (moving) maxGap = Math.min(maxGap, 1.35);
-        const gap = Math.max(0.6, def.gap[0] * (moving ? 0.7 : 1) + rnd() * Math.max(0, maxGap - def.gap[0]));
+        const gap = Math.max(0.6, gapR[0] * (moving ? 0.7 : 1) + rnd() * Math.max(0, maxGap - gapR[0]));
         const d = support(prev, dir[0], dir[1]) + gap + support(s, -dir[0], -dir[1]);
         s.x = prev.x + dir[0] * d; s.z = prev.z + dir[1] * d;
         addMotion(s, dir, rnd);
