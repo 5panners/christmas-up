@@ -1,4 +1,4 @@
-// Tinsel Tower: app shell. Renderer and post, loading, menus, room login and lobby, race lifecycle
+// Christmas Up: app shell. Renderer and post, loading, menus, room login and lobby, race lifecycle
 // (countdown, checkpoints, finish, results), remote players, HUD and the main loop.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';

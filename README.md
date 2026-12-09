@@ -1,4 +1,4 @@
-# Tinsel Tower
+# Christmas Up
 
 A Christmas party climber for up to 4 phones. Race up a magical tower of floating presents, gingerbread
 houses, toys, candy canes, ice, sleighs, cocoa clouds and giant baubles to the golden star, under an aurora sky.

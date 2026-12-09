@@ -1,4 +1,4 @@
-// Tinsel Tower server: serves the game, keeps password-protected rooms of up to 4 players, relays WebRTC
+// Christmas Up server: serves the game, keeps password-protected rooms of up to 4 players, relays WebRTC
 // signalling (SDP + ICE) and, if a DataChannel cannot open, relays game messages. It also keeps the
 // authoritative finishing order so every phone agrees on who reached the star first.
 //   node server.js [port]
@@ -141,6 +141,6 @@ wss.on('connection', (ws, req) => {
 setInterval(() => { for (const c of clients.values()) { if (!c.alive) { c.ws.terminate(); continue; } c.alive = false; c.ws.ping(); } }, 15000);
 
 server.listen(port, () => {
-  console.log(`Tinsel Tower at http://localhost:${port}`);
+  console.log(`Christmas Up at http://localhost:${port}`);
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  phones on this Wi-Fi: http://${a.address}:${port}`);
 });
