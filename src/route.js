@@ -237,6 +237,7 @@ export function buildRoute(seed = SEED) {
       if (def.id === 'village') y = 0;
       const s = makeSpec(kind, Math.cos(a) * rr, y, Math.sin(a) * rr, rnd() * Math.PI * 2, lv.index, rnd);
       if (s.move === 'slide' || s.move === 'swing') continue;
+      if (s.kind === 'nutcracker' && s.y - s.h < lv.y0) continue; // toy soldiers hang 5 m below their hat: not down into the previous level
       if (s.move) addMotion(s, [1, 0], rnd);
       if (def.id === 'village') { s.y = s.h; s.ground = true; if (Math.hypot(s.x, s.z) < 14) continue; }
       let ok = true;
