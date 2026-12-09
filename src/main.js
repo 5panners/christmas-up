@@ -513,7 +513,7 @@ class Game {
   }
   updateHostHud(elapsed, dt) {
     $('timer').textContent = fmt(Math.max(0, elapsed));
-    $('hShot').textContent = this.dir.shotName;
+    $('hShot').textContent = 'Overview';
     this.setPins([...this.remotes.values()].map((r) => ({ id: r.id, y: r.y, c: SLOT_COLORS[r.slot], n: r.name })));
     if ((this.cardT = (this.cardT || 0) - dt) > 0) return;
     this.cardT = 0.2;
